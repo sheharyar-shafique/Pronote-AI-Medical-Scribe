@@ -14,6 +14,8 @@ import {
   ChevronDown,
   User,
   Search,
+  FilePlus,
+  List,
   Headphones,
   Upload,
   MessageSquare,
@@ -494,8 +496,9 @@ export default function CapturePage() {
     ? existingPatientNames.filter(n => n.toLowerCase().includes(patientSearchQuery.toLowerCase()))
     : existingPatientNames;
 
-  // Mobile: the notes panel is a slide-in drawer (it's a fixed sidebar on lg+).
-  const [showMobileNotes, setShowMobileNotes] = useState(false);
+  // Mobile: bottom tab bar switches between the capture form ("New Visit")
+  // and a full-page notes view ("Notes") — the sidebar panel only exists on lg+.
+  const [mobileView, setMobileView] = useState<'visit' | 'notes'>('visit');
   const unreadCount = useMemo(() => notes.filter((n) => !n.isRead).length, [notes]);
 
   // Shared notes-list panel content — rendered in the desktop sidebar AND the
@@ -557,10 +560,7 @@ export default function CapturePage() {
             {group.notes.map((note) => (
               <button
                 key={note.id}
-                onClick={() => {
-                  setShowMobileNotes(false);
-                  navigate(`/notes/${note.id}`);
-                }}
+                onClick={() => navigate(`/notes/${note.id}`)}
                 className={`w-full text-left px-4 py-3 border-b border-slate-800/60 hover:bg-indigo-500/[0.06] transition-colors group ${
                   !note.isRead ? 'bg-indigo-500/[0.03]' : ''
                 }`}
@@ -615,60 +615,20 @@ export default function CapturePage() {
           {notesListPanel}
         </div>
 
-        {/* ═══ Mobile notes drawer (the panel above is hidden below lg) ═══ */}
-        <AnimatePresence>
-          {showMobileNotes && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 lg:hidden"
-            >
-              {/* Backdrop */}
-              <div
-                className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-                onClick={() => setShowMobileNotes(false)}
-              />
-              {/* Drawer */}
-              <motion.div
-                initial={{ x: '-100%' }}
-                animate={{ x: 0 }}
-                exit={{ x: '-100%' }}
-                transition={{ type: 'tween', duration: 0.22 }}
-                className="absolute inset-y-0 left-0 w-80 max-w-[85vw] flex flex-col bg-slate-900 border-r border-slate-700/60 shadow-2xl"
-              >
-                <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700/60">
-                  <span className="text-sm font-bold text-white">Notes</span>
-                  <button
-                    onClick={() => setShowMobileNotes(false)}
-                    className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg transition-all"
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-                {notesListPanel}
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* ═══ Mobile full-page Notes view (sidebar panel above is lg+ only) ═══ */}
+        {mobileView === 'notes' && (
+          <div className="flex lg:hidden flex-col flex-1 min-w-0 pb-16">
+            {notesListPanel}
+          </div>
+        )}
 
         {/* ═══════════ RIGHT PANEL: Capture Form ═══════════ */}
-        <div className="flex-1 flex items-start justify-center overflow-y-auto">
-          <div className="w-full max-w-lg px-6 py-6 lg:py-12">
-            {/* Mobile-only: open the notes drawer (the sidebar panel is lg+) */}
-            <button
-              onClick={() => setShowMobileNotes(true)}
-              className="lg:hidden mb-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/[0.05] border border-slate-700/60 text-sm font-semibold text-slate-200 hover:bg-white/[0.09] transition-all"
-            >
-              <FileText size={15} className="text-indigo-400" />
-              Notes
-              {unreadCount > 0 && (
-                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-indigo-500 text-white text-[11px] font-bold flex items-center justify-center">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
-
+        <div
+          className={`flex-1 items-start justify-center overflow-y-auto pb-20 lg:pb-0 ${
+            mobileView === 'notes' ? 'hidden lg:flex' : 'flex'
+          }`}
+        >
+          <div className="w-full max-w-lg px-6 py-8 lg:py-12">
             <AnimatePresence mode="wait">
               {/* ── IDLE STATE: Capture form ──────────────────────────── */}
               {session.status === 'idle' && !isProcessing && (
@@ -1036,6 +996,34 @@ export default function CapturePage() {
               )}
             </AnimatePresence>
           </div>
+        </div>
+
+        {/* ═══ Mobile bottom tab bar: New Visit | Notes (Twofold-style) ═══ */}
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 flex border-t border-slate-700/60 bg-slate-900/95 backdrop-blur-md">
+          <button
+            onClick={() => setMobileView('visit')}
+            className={`flex-1 flex items-center justify-center gap-2 py-3.5 text-sm font-semibold transition-colors ${
+              mobileView === 'visit' ? 'text-indigo-400' : 'text-slate-400'
+            }`}
+          >
+            <FilePlus size={17} />
+            New Visit
+          </button>
+          <div className="w-px bg-slate-700/60" />
+          <button
+            onClick={() => setMobileView('notes')}
+            className={`flex-1 flex items-center justify-center gap-2 py-3.5 text-sm font-semibold transition-colors ${
+              mobileView === 'notes' ? 'text-indigo-400' : 'text-slate-400'
+            }`}
+          >
+            <List size={17} />
+            Notes
+            {unreadCount > 0 && (
+              <span className="min-w-[19px] h-[19px] px-1 rounded-full bg-indigo-500 text-white text-[10px] font-bold flex items-center justify-center">
+                {unreadCount}
+              </span>
+            )}
+          </button>
         </div>
       </div>
 
