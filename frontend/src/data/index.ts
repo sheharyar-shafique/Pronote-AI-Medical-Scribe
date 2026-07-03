@@ -125,6 +125,22 @@ export const templates: Template[] = [
     specialty: 'Mental Health',
     isDefault: true,
   },
+  {
+    id: 'birp-note',
+    name: 'BIRP Note',
+    description: 'Behavior, Intervention, Response, Plan format for behavioral health sessions.',
+    sections: ['Behavior', 'Intervention', 'Response', 'Plan'],
+    specialty: 'Mental Health',
+    isDefault: true,
+  },
+  {
+    id: 'dap-note',
+    name: 'DAP Note',
+    description: 'Data, Assessment, Plan format widely used in mental health settings.',
+    sections: ['Data', 'Assessment', 'Plan'],
+    specialty: 'Mental Health',
+    isDefault: true,
+  },
 
   // ── Therapy ──────────────────────────────────────────────────────────────────
   {

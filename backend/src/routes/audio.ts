@@ -463,7 +463,17 @@ router.post('/generate-note', async (req: AuthenticatedRequest, res: Response, n
       //           (3) templateSections from the frontend → auto-generated prompt
       //           (4) generic default fallback
       let systemPrompt: string;
-      const dedicatedPrompt = getDedicatedPrompt(template);
+      // Dedicated fixed-key prompts are only used for templates whose SECTION
+      // TITLES fully align with the prompt's output fields (S/O/A/P + Patient
+      // Instructions). The other specialty templates (psychiatry, pediatrics,
+      // cardiology, dermatology, orthopedics) have sections like "Growth &
+      // Development" or "ECG/Imaging" that the fixed prompts never emit — they
+      // generate through the dynamic per-section path instead so every section
+      // of the template gets its own faithful output field.
+      const ALIGNED_DEDICATED = new Set(['soap', 'therapy', 'custom']);
+      const dedicatedPrompt = ALIGNED_DEDICATED.has((template || '').toLowerCase())
+        ? getDedicatedPrompt(template)
+        : null;
       if (sectionSettings && sectionSettings.length > 0) {
         // Built-in templates now also send sectionSettings (the frontend synthesizes
         // defaults from the section list). When a dedicated specialty prompt exists

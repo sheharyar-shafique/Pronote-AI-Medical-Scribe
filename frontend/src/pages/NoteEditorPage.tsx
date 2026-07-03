@@ -24,13 +24,14 @@ import { getAuthToken, notesApi } from '../services/api';
 import { sectionTitleToKey } from '../utils/sectionKeys';
 
 // Built-in templates that use a dedicated, fixed-key prompt on the backend
-// (getDedicatedPrompts in backend/src/routes/audio.ts). For these, section
-// titles map to standard SOAP fields. Every other template — custom templates
-// and the remaining built-ins — uses buildDynamicPrompt with derived keys.
-const DEDICATED_TEMPLATE_IDS = new Set([
-  'soap', 'psychiatry', 'therapy', 'pediatrics',
-  'cardiology', 'dermatology', 'orthopedics', 'custom',
-]);
+// (must stay in sync with ALIGNED_DEDICATED in backend/src/routes/audio.ts).
+// Only templates whose section titles fully align with the fixed S/O/A/P
+// output fields qualify; every other template — custom templates and all the
+// remaining built-ins — uses buildDynamicPrompt with title-derived keys.
+// Notes generated in the era when psychiatry/pediatrics/cardiology/
+// dermatology/orthopedics used fixed keys still resolve via the fallback
+// chain in resolveSection (mapped keys are tried after derived ones).
+const DEDICATED_TEMPLATE_IDS = new Set(['soap', 'therapy', 'custom']);
 
 // The fixed top-level columns NoteContent persists to. Anything else lives in
 // customSections. Used to decide where a freshly-typed section should be stored.

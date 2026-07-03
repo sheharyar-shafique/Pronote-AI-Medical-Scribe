@@ -105,8 +105,18 @@ export default function TemplateEditorPage() {
     setSections(prev => prev.filter((_, idx) => idx !== i));
   };
 
+  // Templates support up to 12 sections — beyond that, per-section prompt
+  // instructions dilute and note quality degrades (same cap Twofold enforces).
+  const MAX_SECTIONS = 12;
+
   const addSection = () => {
-    setSections(prev => [...prev, makeSection('New Section', prev.length)]);
+    setSections(prev => {
+      if (prev.length >= MAX_SECTIONS) {
+        toast.error(`Templates support up to ${MAX_SECTIONS} sections.`);
+        return prev;
+      }
+      return [...prev, makeSection('New Section', prev.length)];
+    });
   };
 
   const updateSection = (i: number, updates: Partial<EditorSection>) => {
@@ -291,9 +301,10 @@ export default function TemplateEditorPage() {
                 whileHover={{ scale: 1.01 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={addSection}
-                className="w-full py-3.5 border-2 border-dashed border-white/[0.15] rounded-xl text-slate-400 hover:text-white hover:border-violet-500/40 hover:bg-violet-500/5 transition-all flex items-center justify-center gap-2 font-semibold text-sm mt-2 mb-8"
+                disabled={sections.length >= MAX_SECTIONS}
+                className="w-full py-3.5 border-2 border-dashed border-white/[0.15] rounded-xl text-slate-400 hover:text-white hover:border-violet-500/40 hover:bg-violet-500/5 transition-all flex items-center justify-center gap-2 font-semibold text-sm mt-2 mb-8 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-white/[0.15] disabled:hover:text-slate-400 disabled:hover:bg-transparent"
               >
-                <Plus size={16} /> Add Section
+                <Plus size={16} /> Add Section ({sections.length}/{MAX_SECTIONS})
               </motion.button>
 
               {/* Action buttons */}
