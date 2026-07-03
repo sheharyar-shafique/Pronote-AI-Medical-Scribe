@@ -1,12 +1,11 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { 
-  Mic, 
-  Pause, 
-  Play, 
-  Square, 
-  RotateCcw,
+import {
+  Mic,
+  Pause,
+  Play,
+  Trash2,
   Loader2,
   Clock,
   FileText,
@@ -70,6 +69,77 @@ function getNoteTitle(note: ClinicalNote): string {
   return tpl?.name || note.template || 'Clinical Note';
 }
 
+// ── Live audio-level bars (Twofold-style "Listening" meter) ──────────────────
+// Renders 10 vertical bars driven by a WebAudio AnalyserNode on the stream
+// being recorded (mic, or mic + shared-tab mix), so the user can SEE that
+// audio is actually being picked up. Falls back to low static bars when no
+// stream is available or while paused.
+function AudioLevelBars({
+  getStream,
+  active,
+}: {
+  getStream: () => MediaStream | null;
+  active: boolean;
+}) {
+  const BAR_COUNT = 10;
+  const [levels, setLevels] = useState<number[]>(() => Array(BAR_COUNT).fill(0.18));
+
+  useEffect(() => {
+    if (!active) {
+      setLevels(Array(BAR_COUNT).fill(0.18));
+      return;
+    }
+    const stream = getStream();
+    if (!stream) return;
+
+    let raf = 0;
+    let ctx: AudioContext | null = null;
+    try {
+      ctx = new AudioContext();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.65;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      // Sample the voice-relevant lower bins into BAR_COUNT bands.
+      const step = Math.max(1, Math.floor((data.length * 0.6) / BAR_COUNT));
+
+      const loop = () => {
+        analyser.getByteFrequencyData(data);
+        const next: number[] = [];
+        for (let i = 0; i < BAR_COUNT; i++) {
+          const v = data[i * step] / 255;
+          next.push(Math.max(0.18, Math.min(1, v * 1.5)));
+        }
+        setLevels(next);
+        raf = requestAnimationFrame(loop);
+      };
+      loop();
+    } catch {
+      // AudioContext unavailable — keep static bars.
+    }
+
+    return () => {
+      cancelAnimationFrame(raf);
+      try {
+        ctx?.close();
+      } catch {}
+    };
+  }, [active, getStream]);
+
+  return (
+    <div className="flex items-end gap-[3px] h-8" aria-hidden>
+      {levels.map((level, i) => (
+        <div
+          key={i}
+          className={`w-1.5 rounded-full ${active ? 'bg-white' : 'bg-slate-600'}`}
+          style={{ height: `${Math.round(level * 100)}%`, transition: 'height 90ms linear' }}
+        />
+      ))}
+    </div>
+  );
+}
+
 export default function CapturePage() {
   const navigate = useNavigate();
   const {
@@ -80,6 +150,8 @@ export default function CapturePage() {
     resumeRecording,
     resetRecording,
     setDuration,
+    tabAudioActive,
+    getAudioStream,
   } = useRecordingStore();
   const { addNote, notes, fetchNotes } = useNotesStore();
   const { selectedTemplate, setTemplate } = useSettingsStore();
@@ -260,8 +332,25 @@ export default function CapturePage() {
       return;
     }
     try {
-      await startRecording();
-      toast.success('Recording started - speak clearly');
+      // Virtual sessions: capture the telehealth tab's audio too, so the other
+      // participant is transcribed even when the clinician wears headphones.
+      // The browser opens a share dialog \u2014 the user picks the call's tab and
+      // enables "Also share tab audio".
+      if (sessionType === 'virtual') {
+        toast(
+          'Select the browser tab of your telehealth call and enable "Also share tab audio".',
+          { icon: '\uD83D\uDDA5\uFE0F', duration: 6000 }
+        );
+      }
+      await startRecording({ tabAudio: sessionType === 'virtual' });
+      if (sessionType === 'virtual' && !useRecordingStore.getState().tabAudioActive) {
+        toast(
+          'Tab audio not shared \u2014 recording microphone only. The other participant may not be transcribed.',
+          { icon: '\u26A0\uFE0F', duration: 6000 }
+        );
+      } else {
+        toast.success('Recording started - speak clearly');
+      }
     } catch (error) {
       toast.error('Failed to access microphone. Please check permissions.');
     }
@@ -768,123 +857,96 @@ export default function CapturePage() {
                     </p>
                   </div>
 
-                  {/* Timer */}
-                  <div>
-                    <motion.p
-                      key={session.duration}
-                      initial={{ scale: 1.05 }}
-                      animate={{ scale: 1 }}
-                      className={`text-6xl font-mono font-bold tabular-nums tracking-tight ${
-                        !meetsMinDuration ? 'text-amber-400' : 'text-white'
-                      }`}
-                    >
-                      {formatTime(session.duration)}
-                    </motion.p>
-
-                    {/* Minimum duration bar */}
-                    {!meetsMinDuration && (
-                      <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-4">
-                        <div className="flex items-center justify-center gap-2 mb-2">
-                          <Clock size={13} className="text-amber-400" />
-                          <span className="text-amber-400 text-xs font-bold uppercase tracking-wider">
-                            Minimum: {remainingSeconds}s remaining
-                          </span>
-                        </div>
-                        <div className="w-48 mx-auto h-1.5 bg-white/10 rounded-full overflow-hidden">
-                          <motion.div
-                            className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 rounded-full"
-                            initial={{ width: 0 }}
-                            animate={{ width: `${minProgress}%` }}
-                            transition={{ duration: 0.3 }}
-                          />
-                        </div>
-                      </motion.div>
-                    )}
-
-                    {meetsMinDuration && (
-                      <motion.div initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} className="mt-3">
-                        <span className="text-emerald-400 text-xs font-bold">✓ Minimum reached — stop when ready</span>
-                      </motion.div>
-                    )}
-
-                    {/* Status indicator */}
-                    <div className="mt-3 flex items-center justify-center gap-2">
-                      {session.status === 'recording' && (
-                        <>
-                          <motion.div animate={{ scale: [1, 1.4, 1] }} transition={{ repeat: Infinity, duration: 1 }}
-                            className="w-2.5 h-2.5 bg-red-400 rounded-full" />
-                          <span className="text-red-400 font-semibold text-sm">Recording</span>
-                        </>
-                      )}
-                      {session.status === 'paused' && (
-                        <span className="text-amber-400 font-semibold text-sm">Paused</span>
-                      )}
+                  {/* Listening header + live level bars (Twofold-style) */}
+                  <div className="max-w-md mx-auto text-left">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-3xl font-black text-white tracking-tight">
+                        {session.status === 'paused' ? 'Paused' : 'Listening'}
+                      </h2>
+                      <AudioLevelBars
+                        getStream={getAudioStream}
+                        active={session.status === 'recording'}
+                      />
                     </div>
+                    <p className="text-slate-400 text-sm mt-2">
+                      {session.status === 'paused'
+                        ? 'Recording is paused — resume when you are ready.'
+                        : tabAudioActive
+                        ? 'Listening to the shared browser tab and your microphone.'
+                        : sessionType === 'virtual'
+                        ? 'Tab audio not shared — listening to your microphone only.'
+                        : 'Try to keep the device close to the conversation.'}
+                    </p>
                   </div>
 
-                  {/* Controls */}
-                  <div className="flex items-center justify-center gap-4 pt-2">
-                    {session.status === 'recording' && (
-                      <>
-                        <motion.button whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.94 }}
-                          onClick={pauseRecording}
-                          className="w-14 h-14 bg-amber-500/20 border-2 border-amber-400 rounded-full flex items-center justify-center text-amber-400 shadow-lg">
-                          <Pause size={20} />
-                        </motion.button>
-                        <motion.div
-                          animate={shakingStop ? { x: [-6, 6, -6, 6, 0] } : {}}
-                          transition={{ duration: 0.4 }}
-                          className="relative"
-                        >
-                          <motion.button
-                            whileHover={{ scale: meetsMinDuration ? 1.06 : 1.02 }}
-                            whileTap={{ scale: meetsMinDuration ? 0.94 : 0.98 }}
-                            onClick={handleStopRecording}
-                            title={!meetsMinDuration ? `Record at least ${remainingSeconds}s more` : 'Stop and process'}
-                            className={`w-20 h-20 rounded-full flex items-center justify-center text-white shadow-2xl transition-all ${
-                              meetsMinDuration
-                                ? 'bg-red-500 shadow-red-500/40 cursor-pointer'
-                                : 'bg-slate-600 shadow-slate-600/20 cursor-not-allowed opacity-60'
-                            }`}>
-                            <Square size={26} />
-                          </motion.button>
-                        </motion.div>
-                      </>
+                  {/* Controls: END pill with inline timer + pause/resume + discard */}
+                  <div className="flex items-center justify-center gap-3 pt-2">
+                    <motion.div
+                      animate={shakingStop ? { x: [-6, 6, -6, 6, 0] } : {}}
+                      transition={{ duration: 0.4 }}
+                    >
+                      <motion.button
+                        whileHover={{ scale: 1.03 }}
+                        whileTap={{ scale: 0.97 }}
+                        onClick={handleStopRecording}
+                        title={!meetsMinDuration ? `Record at least ${remainingSeconds}s more` : 'End and generate note'}
+                        className={`h-14 px-8 rounded-xl flex items-center gap-3 text-white font-bold text-lg shadow-lg transition-all ${
+                          meetsMinDuration
+                            ? 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/30'
+                            : 'bg-indigo-600/60 shadow-indigo-600/10'
+                        }`}
+                      >
+                        <Mic size={20} />
+                        END
+                        <span className="font-mono font-semibold text-base opacity-90 tabular-nums">
+                          ({formatTime(session.duration)})
+                        </span>
+                      </motion.button>
+                    </motion.div>
+
+                    {session.status === 'recording' ? (
+                      <motion.button whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.94 }}
+                        onClick={pauseRecording}
+                        title="Pause recording"
+                        className="w-14 h-14 rounded-xl bg-indigo-600 hover:bg-indigo-500 flex items-center justify-center text-white shadow-lg shadow-indigo-600/30">
+                        <Pause size={20} />
+                      </motion.button>
+                    ) : (
+                      <motion.button whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.94 }}
+                        onClick={resumeRecording}
+                        title="Resume recording"
+                        className="w-14 h-14 rounded-xl bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center text-white shadow-lg shadow-emerald-600/30">
+                        <Play size={20} />
+                      </motion.button>
                     )}
 
-                    {session.status === 'paused' && (
-                      <>
-                        <motion.button whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.94 }}
-                          onClick={resumeRecording}
-                          className="w-14 h-14 bg-emerald-500/20 border-2 border-emerald-400 rounded-full flex items-center justify-center text-emerald-400 shadow-lg">
-                          <Play size={20} />
-                        </motion.button>
-                        <motion.div
-                          animate={shakingStop ? { x: [-6, 6, -6, 6, 0] } : {}}
-                          transition={{ duration: 0.4 }}
-                          className="relative"
-                        >
-                          <motion.button
-                            whileHover={{ scale: meetsMinDuration ? 1.06 : 1.02 }}
-                            whileTap={{ scale: meetsMinDuration ? 0.94 : 0.98 }}
-                            onClick={handleStopRecording}
-                            title={!meetsMinDuration ? `Record at least ${remainingSeconds}s more` : 'Stop and process'}
-                            className={`w-20 h-20 rounded-full flex items-center justify-center text-white shadow-2xl transition-all ${
-                              meetsMinDuration
-                                ? 'bg-red-500 shadow-red-500/40 cursor-pointer'
-                                : 'bg-slate-600 shadow-slate-600/20 cursor-not-allowed opacity-60'
-                            }`}>
-                            <Square size={26} />
-                          </motion.button>
-                        </motion.div>
-                        <motion.button whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.94 }}
-                          onClick={handleReset}
-                          className="w-14 h-14 bg-white/10 border border-white/20 rounded-full flex items-center justify-center text-slate-400 shadow-lg">
-                          <RotateCcw size={18} />
-                        </motion.button>
-                      </>
-                    )}
+                    <motion.button whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.94 }}
+                      onClick={handleReset}
+                      title="Discard recording"
+                      className="w-14 h-14 rounded-xl bg-indigo-600 hover:bg-red-600 flex items-center justify-center text-white shadow-lg shadow-indigo-600/30 transition-colors">
+                      <Trash2 size={19} />
+                    </motion.button>
                   </div>
+
+                  {/* Minimum-duration hint (subtle, below controls) */}
+                  {!meetsMinDuration && (
+                    <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="pt-1">
+                      <div className="flex items-center justify-center gap-2 mb-2">
+                        <Clock size={12} className="text-amber-400" />
+                        <span className="text-amber-400 text-xs font-semibold">
+                          Minimum {MIN_RECORDING_SECONDS}s — {remainingSeconds}s remaining
+                        </span>
+                      </div>
+                      <div className="w-40 mx-auto h-1 bg-white/10 rounded-full overflow-hidden">
+                        <motion.div
+                          className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 rounded-full"
+                          initial={{ width: 0 }}
+                          animate={{ width: `${minProgress}%` }}
+                          transition={{ duration: 0.3 }}
+                        />
+                      </div>
+                    </motion.div>
+                  )}
                 </motion.div>
               )}
 

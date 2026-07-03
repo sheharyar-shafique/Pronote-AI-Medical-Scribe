@@ -56,6 +56,22 @@ export interface DeepgramRecorderEvents {
   onTranscript: (update: TranscriptUpdate) => void;
   onStatusChange: (status: RecordingStatus, detail?: string) => void;
   onError: (error: Error) => void;
+  /**
+   * Fired when browser-tab audio capture turns on/off during a virtual
+   * session (user granted the share dialog, or clicked "Stop sharing").
+   */
+  onTabAudioChange?: (active: boolean) => void;
+}
+
+export interface StartOptions {
+  /**
+   * Virtual-session mode: also capture the audio of a browser tab (the
+   * telehealth call) via getDisplayMedia and MIX it with the microphone, so
+   * the other participant is transcribed even when the clinician wears
+   * headphones. If the user cancels the share dialog or the browser can't
+   * capture tab audio, recording continues microphone-only.
+   */
+  captureTabAudio?: boolean;
 }
 
 /**
@@ -85,7 +101,12 @@ async function fetchDeepgramToken(): Promise<DeepgramTokenResponse> {
  * intended to be created on Start Recording and disposed on Stop.
  */
 export class DeepgramRecorder {
+  /** The stream actually fed to MediaRecorder (mic, or mic+tab mix). */
   private stream: MediaStream | null = null;
+  private micStream: MediaStream | null = null;
+  private displayStream: MediaStream | null = null;
+  private audioContext: AudioContext | null = null;
+  private tabAudioActive = false;
   private mediaRecorder: MediaRecorder | null = null;
   private ws: WebSocket | null = null;
   private finalText = '';
@@ -132,20 +153,51 @@ export class DeepgramRecorder {
     });
   }
 
-  async start(): Promise<void> {
+  async start(options?: StartOptions): Promise<void> {
     if (this.status !== 'idle') {
       throw new Error(`Cannot start: recorder is in ${this.status} state`);
     }
     this.setStatus('connecting');
 
     try {
-      // 1. Mint a temporary Deepgram token via our backend.
+      // 1. Virtual sessions: capture the telehealth tab's audio FIRST — the
+      //    getDisplayMedia share dialog needs a fresh user gesture, so it must
+      //    run before any await-heavy work (token fetch) eats the activation
+      //    window. Chrome only offers "Also share tab audio" when a TAB is
+      //    selected (video:true is required to open the dialog — we never
+      //    render the video track). If the user cancels or picks a source
+      //    without audio, we continue mic-only.
+      let tabAudioTracks: MediaStreamTrack[] = [];
+      if (options?.captureTabAudio) {
+        try {
+          const display = await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false,
+            },
+          });
+          tabAudioTracks = display.getAudioTracks();
+          if (tabAudioTracks.length > 0) {
+            this.displayStream = display;
+          } else {
+            // Shared a screen/window (no tab audio) — not useful; stop it.
+            display.getTracks().forEach((t) => t.stop());
+          }
+        } catch {
+          // User cancelled the dialog or the browser doesn't support tab
+          // audio (Safari/Firefox) — proceed microphone-only.
+        }
+      }
+
+      // 2. Mint a temporary Deepgram token via our backend.
       const tokenData = await fetchDeepgramToken();
 
-      // 2. Capture microphone audio. Same constraints as the old flow —
+      // 3. Capture microphone audio. Same constraints as the old flow —
       //    mono with cancellation/noise/AGC enabled. Browser picks the
       //    sample rate; Deepgram resamples internally.
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      this.micStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
           echoCancellation: true,
@@ -153,8 +205,28 @@ export class DeepgramRecorder {
           autoGainControl: true,
         },
       });
+      this.stream = this.micStream;
 
-      // 3. Pick a MediaRecorder mime type Deepgram can decode. Opus in
+      // 3b. Mix mic + tab audio into one stream when tab capture succeeded.
+      if (this.displayStream && tabAudioTracks.length > 0) {
+        const ctx = new AudioContext();
+        this.audioContext = ctx;
+        const dest = ctx.createMediaStreamDestination();
+        ctx.createMediaStreamSource(this.micStream).connect(dest);
+        ctx.createMediaStreamSource(new MediaStream(tabAudioTracks)).connect(dest);
+        this.stream = dest.stream;
+        this.tabAudioActive = true;
+        this.events.onTabAudioChange?.(true);
+
+        // If the user clicks the browser's "Stop sharing" bar mid-visit,
+        // keep recording with the mic alone and tell the UI.
+        tabAudioTracks[0].addEventListener('ended', () => {
+          this.tabAudioActive = false;
+          this.events.onTabAudioChange?.(false);
+        });
+      }
+
+      // 4. Pick a MediaRecorder mime type Deepgram can decode. Opus in
       //    a WebM container is broadly supported and is what Chrome /
       //    Firefox / Android prefer. iOS Safari only does MP4/AAC, so
       //    we fall back to that.
@@ -172,11 +244,11 @@ export class DeepgramRecorder {
             MediaRecorder.isTypeSupported(t)
         ) || '';
 
-      // 4. Cache the streaming params for reconnection and open the WebSocket.
+      // 5. Cache the streaming params for reconnection and open the WebSocket.
       this.cachedStreamingParams = tokenData.streamingParams;
       await this.connectWebSocket(tokenData.token, tokenData.streamingParams);
 
-      // 5. Start MediaRecorder. timeslice=250ms means ondataavailable fires
+      // 6. Start MediaRecorder. timeslice=250ms means ondataavailable fires
       //    every 250ms with a small chunk of audio — low enough latency for
       //    Deepgram to emit interim results within ~500ms of speech.
       this.mediaRecorder = new MediaRecorder(
@@ -444,6 +516,19 @@ export class DeepgramRecorder {
     } catch {}
     this.stream = null;
     try {
+      this.micStream?.getTracks().forEach((t) => t.stop());
+    } catch {}
+    this.micStream = null;
+    try {
+      this.displayStream?.getTracks().forEach((t) => t.stop());
+    } catch {}
+    this.displayStream = null;
+    try {
+      this.audioContext?.close();
+    } catch {}
+    this.audioContext = null;
+    this.tabAudioActive = false;
+    try {
       this.ws?.close();
     } catch {}
     this.ws = null;
@@ -455,5 +540,14 @@ export class DeepgramRecorder {
 
   getStatus(): RecordingStatus {
     return this.status;
+  }
+
+  /** The audio stream being recorded (mic, or mic+tab mix) — for level meters. */
+  getAudioStream(): MediaStream | null {
+    return this.stream;
+  }
+
+  isTabAudioActive(): boolean {
+    return this.tabAudioActive;
   }
 }

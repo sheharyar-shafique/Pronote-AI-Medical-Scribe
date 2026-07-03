@@ -109,7 +109,11 @@ interface RecordingState {
   recordingStartedAt: number | null;
   pausedAt: number | null;
   pausedTotalMs: number;
-  startRecording: () => Promise<void>;
+  /** True while browser-tab audio (telehealth call) is being mixed in. */
+  tabAudioActive: boolean;
+  startRecording: (opts?: { tabAudio?: boolean }) => Promise<void>;
+  /** Live audio stream being recorded — for the level-meter visualization. */
+  getAudioStream: () => MediaStream | null;
   /**
    * Stops recording, flushes the Deepgram stream, and returns the final
    * transcribed text. No upload-after-stop step — transcription already
@@ -501,8 +505,9 @@ export const useRecordingStore = create<RecordingState>()((set, get) => ({
   recordingStartedAt: null,
   pausedAt: null,
   pausedTotalMs: 0,
+  tabAudioActive: false,
 
-  startRecording: async () => {
+  startRecording: async (opts) => {
     // Tear down any previous session (shouldn't normally happen, but be safe)
     if (activeRecorder) {
       activeRecorder.abort();
@@ -512,6 +517,7 @@ export const useRecordingStore = create<RecordingState>()((set, get) => ({
       liveTranscript: '',
       liveInterim: '',
       recordingStatusDetail: null,
+      tabAudioActive: false,
     });
 
     const recorder = new DeepgramRecorder({
@@ -541,11 +547,14 @@ export const useRecordingStore = create<RecordingState>()((set, get) => ({
         console.error('[deepgram-recorder]', err);
         set({ recordingStatusDetail: err.message });
       },
+      onTabAudioChange: (active) => {
+        set({ tabAudioActive: active });
+      },
     });
     activeRecorder = recorder;
 
     try {
-      await recorder.start();
+      await recorder.start({ captureTabAudio: opts?.tabAudio });
       set({
         session: {
           id: Date.now().toString(),
@@ -612,12 +621,15 @@ export const useRecordingStore = create<RecordingState>()((set, get) => ({
       recordingStartedAt: null,
       pausedAt: null,
       pausedTotalMs: 0,
+      tabAudioActive: false,
     });
   },
 
   setDuration: (duration) => {
     set({ session: { ...get().session, duration } });
   },
+
+  getAudioStream: () => activeRecorder?.getAudioStream() ?? null,
 }));
 
 // Settings Store
