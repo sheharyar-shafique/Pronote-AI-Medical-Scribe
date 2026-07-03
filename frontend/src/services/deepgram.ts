@@ -111,6 +111,9 @@ export class DeepgramRecorder {
   private ws: WebSocket | null = null;
   private finalText = '';
   private interimText = '';
+  // Tracks the diarization speaker of the last appended word so consecutive
+  // same-speaker finals continue one labeled line instead of repeating labels.
+  private lastSpeaker: number | null = null;
   private status: RecordingStatus = 'idle';
   private events: DeepgramRecorderEvents;
   // Heartbeat to keep the WebSocket alive even during long pauses with no audio.
@@ -324,7 +327,42 @@ export class DeepgramRecorder {
           const text: string = alt?.transcript ?? '';
           if (text) {
             if (msg.is_final) {
-              const joiner = this.finalText && !this.finalText.endsWith(' ') ? ' ' : '';
+              // Preserve Deepgram's speaker diarization instead of discarding
+              // it. Each word carries a speaker index; we group consecutive
+              // same-speaker words into labeled lines ("Speaker 0: ..."), which
+              // the note-generation prompt uses to attribute statements to the
+              // clinician vs the patient far more reliably than inference from
+              // raw text. Falls back to plain text when diarization is absent.
+              const words: Array<{
+                word?: string;
+                punctuated_word?: string;
+                speaker?: number;
+              }> = alt?.words ?? [];
+              const hasSpeakers = words.length > 0 && words.some((w) => typeof w.speaker === 'number');
+
+              if (hasSpeakers) {
+                for (const w of words) {
+                  const token = (w.punctuated_word ?? w.word ?? '').trim();
+                  if (!token) continue;
+                  const spk = typeof w.speaker === 'number' ? w.speaker : this.lastSpeaker ?? 0;
+                  if (spk !== this.lastSpeaker) {
+                    this.finalText += `${this.finalText ? '\n' : ''}Speaker ${spk}: ${token}`;
+                    this.lastSpeaker = spk;
+                  } else {
+                    this.finalText += ' ' + token;
+                  }
+                }
+                this.interimText = '';
+                this.emitTranscript();
+                return;
+              }
+              // Plain (non-diarized) final. If we were mid-labeled-line, break to
+              // a fresh line so unattributed text never merges into a speaker's.
+              if (this.lastSpeaker !== null) {
+                this.finalText += '\n';
+                this.lastSpeaker = null;
+              }
+              const joiner = this.finalText && !this.finalText.endsWith(' ') && !this.finalText.endsWith('\n') ? ' ' : '';
               this.finalText += joiner + text.trim();
               this.interimText = '';
             } else {

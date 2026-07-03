@@ -1127,9 +1127,11 @@ IMPORTANT RULES:
   or "Visit for". Do NOT use generic titles like "Clinical Note".
 
 SPEAKER IDENTIFICATION (CRITICAL):
-The transcription is from a recorded two-person conversation between a CLINICIAN and a PATIENT,
-captured with a single microphone. Speakers are NOT labeled in the text.
-Use contextual clues to determine who is speaking:
+The transcription is from a recorded conversation between a CLINICIAN and a PATIENT.
+When lines carry diarization labels (e.g. "Speaker 0:", "Speaker 1:"), USE THEM: work out which
+speaker number is the clinician and which is the patient from what they say, then attribute every
+statement by its label. Never write the literal words "Speaker 0"/"Speaker 1" in the note.
+If labels are absent, use contextual clues to determine who is speaking:
 - Questions about symptoms, examination maneuvers, history inquiries → CLINICIAN speaking
 - Descriptions of symptoms, personal concerns, pain reports → PATIENT speaking
 - Clinical instructions, prescriptions, follow-up plans → CLINICIAN speaking
@@ -1438,9 +1440,16 @@ ALWAYS INCLUDE A "topic" FIELD in the JSON output, in addition to all other requ
   titles like "Clinical Note" or "Medical Visit". Make it specific to the actual chief complaint and findings.
 
 SPEAKER IDENTIFICATION (CRITICAL):
-The transcription is from a recorded two-person conversation between a CLINICIAN and a PATIENT,
-captured with a single microphone. Speakers are NOT labeled in the text.
-You MUST use contextual clues to determine who is speaking at each point:
+The transcription is from a recorded conversation between a CLINICIAN and a PATIENT.
+
+When lines are prefixed with diarization labels (e.g. "Speaker 0:", "Speaker 1:"), USE THEM —
+they are reliable voice-based separation. First determine which speaker number is the clinician
+and which is the patient from what they say (the clinician asks about symptoms, examines,
+prescribes, and instructs; the patient reports symptoms, history, and concerns), then attribute
+every statement to the correct role using its label. Never write the literal words "Speaker 0"
+or "Speaker 1" in the note — always translate to the clinical role.
+
+If labels are absent, infer the speaker from contextual clues:
 - Questions about symptoms, examination maneuvers, medical history inquiries → CLINICIAN speaking
 - Descriptions of symptoms, personal concerns, pain reports, lifestyle details → PATIENT speaking
 - Clinical instructions, prescriptions, referrals, follow-up plans → CLINICIAN speaking
