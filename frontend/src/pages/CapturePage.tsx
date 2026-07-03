@@ -494,6 +494,116 @@ export default function CapturePage() {
     ? existingPatientNames.filter(n => n.toLowerCase().includes(patientSearchQuery.toLowerCase()))
     : existingPatientNames;
 
+  // Mobile: the notes panel is a slide-in drawer (it's a fixed sidebar on lg+).
+  const [showMobileNotes, setShowMobileNotes] = useState(false);
+  const unreadCount = useMemo(() => notes.filter((n) => !n.isRead).length, [notes]);
+
+  // Shared notes-list panel content — rendered in the desktop sidebar AND the
+  // mobile drawer so the two can never drift apart.
+  const notesListPanel = (
+    <>
+      {/* All / Unread tabs */}
+      <div className="flex border-b border-slate-700/60">
+        <button
+          onClick={() => setNotesTab('all')}
+          className={`flex-1 py-3 text-sm font-semibold text-center transition-colors ${
+            notesTab === 'all'
+              ? 'text-indigo-400 border-b-2 border-indigo-400'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          All
+        </button>
+        <button
+          onClick={() => setNotesTab('unread')}
+          className={`flex-1 py-3 text-sm font-semibold text-center transition-colors ${
+            notesTab === 'unread'
+              ? 'text-indigo-400 border-b-2 border-indigo-400'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          Unread
+        </button>
+      </div>
+
+      {/* Search */}
+      <div className="px-3 py-3">
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input
+            type="text"
+            placeholder="Search by title or patient"
+            value={notesSearch}
+            onChange={(e) => setNotesSearch(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 bg-white/[0.04] border border-slate-700/60 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500/40 focus:border-indigo-500/40 transition-all"
+          />
+        </div>
+      </div>
+
+      {/* Notes list */}
+      <div className="flex-1 overflow-y-auto">
+        {groupedNotes.length === 0 && (
+          <div className="px-4 py-8 text-center">
+            <p className="text-sm text-slate-500">No notes found</p>
+          </div>
+        )}
+        {groupedNotes.map((group) => (
+          <div key={group.label}>
+            {/* Date header */}
+            <div className="px-4 py-2 bg-white/[0.02]">
+              <span className="text-xs font-semibold text-slate-500">{group.label}</span>
+            </div>
+            {/* Note items */}
+            {group.notes.map((note) => (
+              <button
+                key={note.id}
+                onClick={() => {
+                  setShowMobileNotes(false);
+                  navigate(`/notes/${note.id}`);
+                }}
+                className={`w-full text-left px-4 py-3 border-b border-slate-800/60 hover:bg-indigo-500/[0.06] transition-colors group ${
+                  !note.isRead ? 'bg-indigo-500/[0.03]' : ''
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  {/* Unread dot */}
+                  {!note.isRead && (
+                    <div className="w-2 h-2 rounded-full bg-indigo-400 mt-1.5 flex-shrink-0" />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <p className={`text-sm truncate group-hover:text-indigo-300 transition-colors ${
+                      !note.isRead ? 'font-black text-white' : 'font-bold text-slate-300'
+                    }`}>
+                      {note.patientName || 'Unknown Patient'}
+                    </p>
+                    <p className={`text-xs mt-0.5 truncate leading-relaxed ${
+                      !note.isRead ? 'text-slate-300' : 'text-slate-400'
+                    }`}>
+                      {getNoteTitle(note)}
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      {new Date(note.createdAt).toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                      {', '}
+                      {new Date(note.createdAt).toLocaleTimeString('en-US', {
+                        hour: 'numeric',
+                        minute: '2-digit',
+                        hour12: true,
+                      })}
+                    </p>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+
   return (
     <Sidebar>
       <div className="flex h-[calc(100vh-0px)]" style={{ minHeight: 0 }}>
@@ -502,107 +612,63 @@ export default function CapturePage() {
           className="hidden lg:flex flex-col border-r border-slate-700/60 bg-white/[0.02]"
           style={{ width: 300, minWidth: 300, maxWidth: 300 }}
         >
-          {/* All / Unread tabs */}
-          <div className="flex border-b border-slate-700/60">
-            <button
-              onClick={() => setNotesTab('all')}
-              className={`flex-1 py-3 text-sm font-semibold text-center transition-colors ${
-                notesTab === 'all'
-                  ? 'text-indigo-400 border-b-2 border-indigo-400'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              All
-            </button>
-            <button
-              onClick={() => setNotesTab('unread')}
-              className={`flex-1 py-3 text-sm font-semibold text-center transition-colors ${
-                notesTab === 'unread'
-                  ? 'text-indigo-400 border-b-2 border-indigo-400'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Unread
-            </button>
-          </div>
-
-          {/* Search */}
-          <div className="px-3 py-3">
-            <div className="relative">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-              <input
-                type="text"
-                placeholder="Search by title or patient"
-                value={notesSearch}
-                onChange={(e) => setNotesSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 bg-white/[0.04] border border-slate-700/60 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500/40 focus:border-indigo-500/40 transition-all"
-              />
-            </div>
-          </div>
-
-          {/* Notes list */}
-          <div className="flex-1 overflow-y-auto">
-            {groupedNotes.length === 0 && (
-              <div className="px-4 py-8 text-center">
-                <p className="text-sm text-slate-500">No notes found</p>
-              </div>
-            )}
-            {groupedNotes.map((group) => (
-              <div key={group.label}>
-                {/* Date header */}
-                <div className="px-4 py-2 bg-white/[0.02]">
-                  <span className="text-xs font-semibold text-slate-500">{group.label}</span>
-                </div>
-                {/* Note items */}
-                {group.notes.map((note) => (
-                  <button
-                    key={note.id}
-                    onClick={() => navigate(`/notes/${note.id}`)}
-                    className={`w-full text-left px-4 py-3 border-b border-slate-800/60 hover:bg-indigo-500/[0.06] transition-colors group ${
-                      !note.isRead ? 'bg-indigo-500/[0.03]' : ''
-                    }`}
-                  >
-                    <div className="flex items-start gap-2">
-                      {/* Unread dot */}
-                      {!note.isRead && (
-                        <div className="w-2 h-2 rounded-full bg-indigo-400 mt-1.5 flex-shrink-0" />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <p className={`text-sm truncate group-hover:text-indigo-300 transition-colors ${
-                          !note.isRead ? 'font-black text-white' : 'font-bold text-slate-300'
-                        }`}>
-                          {note.patientName || 'Unknown Patient'}
-                        </p>
-                        <p className={`text-xs mt-0.5 truncate leading-relaxed ${
-                          !note.isRead ? 'text-slate-300' : 'text-slate-400'
-                        }`}>
-                          {getNoteTitle(note)}
-                        </p>
-                        <p className="text-[11px] text-slate-500 mt-1">
-                          {new Date(note.createdAt).toLocaleDateString('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })}
-                          {', '}
-                          {new Date(note.createdAt).toLocaleTimeString('en-US', {
-                            hour: 'numeric',
-                            minute: '2-digit',
-                            hour12: true,
-                          })}
-                        </p>
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            ))}
-          </div>
+          {notesListPanel}
         </div>
+
+        {/* ═══ Mobile notes drawer (the panel above is hidden below lg) ═══ */}
+        <AnimatePresence>
+          {showMobileNotes && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 lg:hidden"
+            >
+              {/* Backdrop */}
+              <div
+                className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+                onClick={() => setShowMobileNotes(false)}
+              />
+              {/* Drawer */}
+              <motion.div
+                initial={{ x: '-100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '-100%' }}
+                transition={{ type: 'tween', duration: 0.22 }}
+                className="absolute inset-y-0 left-0 w-80 max-w-[85vw] flex flex-col bg-slate-900 border-r border-slate-700/60 shadow-2xl"
+              >
+                <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700/60">
+                  <span className="text-sm font-bold text-white">Notes</span>
+                  <button
+                    onClick={() => setShowMobileNotes(false)}
+                    className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg transition-all"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                {notesListPanel}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* ═══════════ RIGHT PANEL: Capture Form ═══════════ */}
         <div className="flex-1 flex items-start justify-center overflow-y-auto">
-          <div className="w-full max-w-lg px-6 py-12">
+          <div className="w-full max-w-lg px-6 py-6 lg:py-12">
+            {/* Mobile-only: open the notes drawer (the sidebar panel is lg+) */}
+            <button
+              onClick={() => setShowMobileNotes(true)}
+              className="lg:hidden mb-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/[0.05] border border-slate-700/60 text-sm font-semibold text-slate-200 hover:bg-white/[0.09] transition-all"
+            >
+              <FileText size={15} className="text-indigo-400" />
+              Notes
+              {unreadCount > 0 && (
+                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-indigo-500 text-white text-[11px] font-bold flex items-center justify-center">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
             <AnimatePresence mode="wait">
               {/* ── IDLE STATE: Capture form ──────────────────────────── */}
               {session.status === 'idle' && !isProcessing && (
