@@ -163,10 +163,10 @@ export default function DashboardPage() {
               </div>
               <div className="bg-white/[0.03] border border-white/[0.08] rounded-2xl overflow-hidden">
                 {/* Table header */}
-                <div className="grid grid-cols-12 px-5 py-3 border-b border-white/[0.06]">
-                  <span className="col-span-4 text-[11px] font-bold text-slate-500 uppercase tracking-widest">Patient</span>
+                <div className="grid grid-cols-12 gap-3 px-5 py-3 border-b border-white/[0.06]">
+                  <span className="col-span-3 text-[11px] font-bold text-slate-500 uppercase tracking-widest">Patient</span>
                   <span className="col-span-3 text-[11px] font-bold text-slate-500 uppercase tracking-widest">Date</span>
-                  <span className="col-span-2 text-[11px] font-bold text-slate-500 uppercase tracking-widest">Type</span>
+                  <span className="col-span-3 text-[11px] font-bold text-slate-500 uppercase tracking-widest">Type</span>
                   <span className="col-span-2 text-[11px] font-bold text-slate-500 uppercase tracking-widest">Status</span>
                   <span className="col-span-1" />
                 </div>
@@ -190,22 +190,22 @@ export default function DashboardPage() {
                     return (
                       <motion.div key={note.id || i}
                         initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4 + i * 0.06 }}
-                        className="group grid grid-cols-12 items-center px-5 py-4 border-b border-white/[0.05] last:border-0 hover:bg-white/[0.03] transition-colors">
-                        <div className="col-span-4 flex items-center gap-3">
+                        className="group grid grid-cols-12 gap-3 items-center px-5 py-4 border-b border-white/[0.05] last:border-0 hover:bg-white/[0.03] transition-colors">
+                        <div className="col-span-3 flex items-center gap-3 min-w-0">
                           <div className="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center text-white text-xs font-black flex-shrink-0">
                             {note.patientName?.charAt(0)?.toUpperCase() || 'P'}
                           </div>
                           <span className="text-white text-sm font-medium truncate">{note.patientName || 'Unknown Patient'}</span>
                         </div>
-                        <div className="col-span-3">
-                          <span className="text-slate-400 text-sm">{format(new Date(note.dateOfService), 'MMM d, yyyy')}</span>
+                        <div className="col-span-3 min-w-0">
+                          <span className="text-slate-400 text-sm truncate block">{format(new Date(note.dateOfService), 'MMM d, yyyy')}</span>
                         </div>
-                        <div className="col-span-2">
-                          <span className="text-slate-400 text-sm truncate">{templateDisplayName(note.template)}</span>
+                        <div className="col-span-3 min-w-0">
+                          <span className="text-slate-400 text-sm truncate block" title={templateDisplayName(note.template)}>{templateDisplayName(note.template)}</span>
                         </div>
-                        <div className="col-span-2">
-                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${s.bg} ${s.color}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
+                        <div className="col-span-2 min-w-0">
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${s.bg} ${s.color}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${s.dot}`} />
                             {note.status}
                           </span>
                         </div>

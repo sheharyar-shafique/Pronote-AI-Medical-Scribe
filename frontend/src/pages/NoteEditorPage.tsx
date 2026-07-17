@@ -41,6 +41,23 @@ const KNOWN_CONTENT_KEYS = new Set([
   'medicalDecisionMaking', 'instructions', 'followUp',
 ]);
 
+// Auto-growing textarea: expands to fit its content so clinicians read the
+// whole section at a glance instead of scrolling inside a fixed-height box.
+// Re-measures whenever the value changes (typing, async note load, template
+// switch). Manual resize is disabled — the box always fits the text.
+function AutoGrowTextarea(
+  props: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }
+) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [props.value]);
+  return <textarea ref={ref} rows={1} {...props} />;
+}
+
 // Read the local custom-templates cache. May be empty/stale on a fresh browser
 // or before any page has synced preferences — callers must not treat a miss as
 // "the template doesn't exist".
@@ -674,11 +691,11 @@ export default function NoteEditorPage() {
                       <Edit3 size={14} className="text-emerald-500" />
                       {section}
                     </label>
-                    <textarea
+                    <AutoGrowTextarea
                       value={target.value}
                       onChange={(e) => handleContentChange(target, e.target.value)}
                       disabled={note.status === 'signed'}
-                      className={`w-full min-h-[120px] p-4 border border-white/[0.12] rounded-xl resize-y focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-400/40 transition-all text-white placeholder-white/25 text-sm leading-relaxed ${
+                      className={`w-full min-h-[120px] p-4 border border-white/[0.12] rounded-xl resize-none overflow-hidden focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-400/40 transition-all text-white placeholder-white/25 text-sm leading-relaxed ${
                         note.status === 'signed'
                           ? 'bg-white/[0.03] cursor-not-allowed opacity-70'
                           : 'bg-white/5 hover:bg-white/[0.07]'
