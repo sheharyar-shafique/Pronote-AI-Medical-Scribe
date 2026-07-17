@@ -2,7 +2,7 @@ import { useEffect, useCallback, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster, toast } from 'react-hot-toast';
 import { useAuthStore, useRecordingStore } from './store';
-import { authApi, ApiError } from './services/api';
+import { authApi, templatesApi, ApiError } from './services/api';
 import {
   LandingPage,
   LoginPage,
@@ -90,6 +90,30 @@ function App() {
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
+
+  // Warm the custom-templates cache as soon as the user is authenticated —
+  // regardless of which page they land on. Several pages (dashboard/notes
+  // lists, note editor) resolve custom template names/sections from the
+  // localStorage cache, which previously was only written when the user
+  // happened to visit the Capture or Templates pages. On a fresh browser that
+  // meant custom-template notes showed "Custom Template" labels and could
+  // render with the wrong (empty) section layout until Capture was opened.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    templatesApi.getPreferences().then(res => {
+      if (res.preferences?.customTemplates) {
+        try {
+          localStorage.setItem(
+            'pronote_custom_templates',
+            JSON.stringify(res.preferences.customTemplates)
+          );
+        } catch {}
+      }
+    }).catch(() => {
+      // Offline — per-page fallbacks (server fetch in the editor, content-
+      // derived sections) still apply.
+    });
+  }, [isAuthenticated]);
 
   // HIPAA: Auto-logout on inactivity
   const resetTimer = useCallback(function arm() {

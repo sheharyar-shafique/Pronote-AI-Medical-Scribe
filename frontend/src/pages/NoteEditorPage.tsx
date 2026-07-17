@@ -20,7 +20,7 @@ import { templates } from '../data';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import type { ClinicalNote, NoteContent, Template } from '../types';
-import { getAuthToken, notesApi } from '../services/api';
+import { getAuthToken, notesApi, templatesApi } from '../services/api';
 import { sectionTitleToKey } from '../utils/sectionKeys';
 
 // Built-in templates that use a dedicated, fixed-key prompt on the backend
@@ -40,6 +40,67 @@ const KNOWN_CONTENT_KEYS = new Set([
   'historyOfPresentIllness', 'reviewOfSystems', 'physicalExam',
   'medicalDecisionMaking', 'instructions', 'followUp',
 ]);
+
+// Read the local custom-templates cache. May be empty/stale on a fresh browser
+// or before any page has synced preferences — callers must not treat a miss as
+// "the template doesn't exist".
+function readCachedCustomTemplates(): Template[] {
+  try {
+    return JSON.parse(localStorage.getItem('pronote_custom_templates') ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+// Display titles for the fixed content columns, in a sensible clinical order.
+// Each title round-trips back to its key through resolveSection (mapped or
+// sectionTitleToKey-derived), so editing a derived section writes to the same
+// place the content came from.
+const KNOWN_KEY_TITLES: Array<[key: string, title: string]> = [
+  ['chiefComplaint', 'Chief Complaint'],
+  ['historyOfPresentIllness', 'History of Present Illness'],
+  ['subjective', 'Subjective'],
+  ['objective', 'Objective'],
+  ['reviewOfSystems', 'Review of Systems'],
+  ['physicalExam', 'Physical Exam'],
+  ['assessment', 'Assessment'],
+  ['medicalDecisionMaking', 'Medical Decision Making'],
+  ['plan', 'Plan'],
+  ['followUp', 'Follow-Up'],
+  ['instructions', 'Patient Instructions'],
+];
+
+// "currentMedications" → "Current Medications". Round-trips through
+// sectionTitleToKey's camelCase derivation, so the rendered section reads and
+// writes the exact key the content is stored under.
+function humanizeContentKey(key: string): string {
+  const spaced = key.replace(/([A-Z])/g, ' $1').trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+// LAST-RESORT section resolution: derive the section list from the note's own
+// stored content. The note always knows what sections it has — so even when
+// the template can't be found anywhere (deleted template, fresh browser with
+// no cache, server prefs unreachable), the editor renders the real content
+// instead of a blank default-SOAP scaffold. This is the guarantee that a
+// generated note can never display as empty.
+function deriveSectionsFromContent(content: NoteContent | undefined): string[] {
+  if (!content) return [];
+  const c = content as Record<string, unknown>;
+  const sections: string[] = [];
+
+  for (const [key, title] of KNOWN_KEY_TITLES) {
+    if (typeof c[key] === 'string' && (c[key] as string).trim()) sections.push(title);
+  }
+  const custom = (content.customSections ?? {}) as Record<string, unknown>;
+  for (const key of Object.keys(custom)) {
+    if (key === 'topic') continue; // note title, not a section
+    if (typeof custom[key] === 'string' && (custom[key] as string).trim()) {
+      sections.push(humanizeContentKey(key));
+    }
+  }
+  return sections;
+}
 
 // Pull a short clinical title from the generated note. Prefers the GPT-emitted "topic"
 // (a 4-8 word title we ask for in the prompt). Falls back to the first non-empty signal
@@ -73,17 +134,14 @@ function deriveNoteTopic(content: NoteContent | undefined): string {
 }
 
 // Resolve a template id (built-in or custom) to a friendly display name.
-function resolveTemplateName(templateId: string | undefined): string {
+// `customs` is the server-synced custom-template list held in component state —
+// NOT just the localStorage cache, which may be empty on a fresh browser.
+function resolveTemplateName(templateId: string | undefined, customs: Template[]): string {
   if (!templateId) return '';
   const builtIn = templates.find(t => t.id === templateId);
   if (builtIn) return builtIn.name;
-  try {
-    const customs: Template[] = JSON.parse(
-      localStorage.getItem('pronote_custom_templates') ?? '[]'
-    );
-    const match = customs.find(t => t.id === templateId);
-    if (match) return match.name;
-  } catch {}
+  const match = customs.find(t => t.id === templateId);
+  if (match) return match.name;
   // Fallback: humanize the id (e.g. "progress-notes" → "Progress Notes").
   return templateId
     .replace(/^custom-\d+$/, 'Custom')
@@ -107,6 +165,27 @@ export default function NoteEditorPage() {
   const [showMenu, setShowMenu] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  // Custom templates: seed from the localStorage cache for instant paint, then
+  // sync from the server. The editor previously relied ONLY on the cache, which
+  // is written by the Capture/Templates pages — so opening a custom-template
+  // note from the Dashboard (or on a fresh browser) found no template, fell
+  // back to the default SOAP sections, and rendered every field empty.
+  const [customTemplates, setCustomTemplates] = useState<Template[]>(readCachedCustomTemplates);
+  useEffect(() => {
+    templatesApi.getPreferences().then(res => {
+      if (res.preferences?.customTemplates) {
+        const customs = res.preferences.customTemplates as unknown as Template[];
+        setCustomTemplates(customs);
+        // Refresh the shared cache so every other page benefits too.
+        try {
+          localStorage.setItem('pronote_custom_templates', JSON.stringify(customs));
+        } catch {}
+      }
+    }).catch(() => {
+      // Offline / error — cache seed + content-derived fallback still cover us.
+    });
+  }, []);
 
   // Close menu on outside click
   useEffect(() => {
@@ -274,21 +353,22 @@ export default function NoteEditorPage() {
   };
 
   const getSections = () => {
-    // Built-in templates first.
+    // 1. Built-in templates.
     const builtIn = templates.find(t => t.id === note?.template);
     if (builtIn?.sections?.length) return builtIn.sections;
 
-    // Fall back to the user's custom templates from localStorage. NoteEditorPage previously
-    // ignored custom templates, which meant any note recorded with a user-edited template
-    // (e.g. SOAP-with-Patient-Instructions saved as custom-XXX) silently lost extra sections
-    // because the renderer fell back to the default 4-section SOAP layout.
-    try {
-      const customs: Template[] = JSON.parse(
-        localStorage.getItem('pronote_custom_templates') ?? '[]'
-      );
-      const match = customs.find(t => t.id === note?.template);
-      if (match?.sections?.length) return match.sections;
-    } catch {}
+    // 2. Custom templates — server-synced state (seeded from the localStorage
+    //    cache, refreshed from /templates/preferences on mount), so this works
+    //    on a fresh browser and from ANY navigation path, not just after the
+    //    Capture page happened to populate the cache.
+    const match = customTemplates.find(t => t.id === note?.template);
+    if (match?.sections?.length) return match.sections;
+
+    // 3. LAST RESORT — derive the sections from the note's own stored content.
+    //    Guarantees a generated note never renders as an empty SOAP scaffold,
+    //    even if its template was deleted or preferences are unreachable.
+    const derived = deriveSectionsFromContent(content);
+    if (derived.length) return derived;
 
     return ['Subjective', 'Objective', 'Assessment', 'Plan', 'Patient Instructions'];
   };
@@ -469,7 +549,7 @@ export default function NoteEditorPage() {
                   <Clock size={14} />
                   {format(new Date(note.dateOfService), 'MMMM d, yyyy')}
                 </span>
-                <span>{resolveTemplateName(note.template)} Template</span>
+                <span>{resolveTemplateName(note.template, customTemplates)} Template</span>
               </div>
             </div>
 
