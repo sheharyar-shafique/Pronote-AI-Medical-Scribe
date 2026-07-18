@@ -25,7 +25,6 @@ import teamsRoutes from './routes/teams.js';
 import cronRoutes from './routes/cron.js';
 import supportRoutes from './routes/support.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import { initializePayPalPlans } from './lib/paypalInit.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -88,9 +87,8 @@ const limiter = rateLimit({
 });
 app.use('/api/', limiter);
 
-// Body parsing - exclude webhooks route (needs raw body for Stripe/PayPal)
+// Body parsing - exclude webhooks route (needs raw body for Stripe)
 app.use('/api/webhooks/stripe', express.raw({ type: 'application/json' }));
-app.use('/api/webhooks/paypal', express.raw({ type: 'application/json' }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -133,21 +131,11 @@ if (process.env.VERCEL !== '1') {
     server.keepAliveTimeout = 20 * 60 * 1000;  // 20 min keep-alive
   };
 
-  // Initialize PayPal plans then start server
-  initializePayPalPlans().then(() => {
-    const server = app.listen(PORT, () => {
-      console.log(`🚀 Pronote API server running on http://localhost:${PORT}`);
-      console.log(`📝 Environment: ${process.env.NODE_ENV || 'development'}`);
-    });
-    configureTimeouts(server);
-  }).catch((err) => {
-    console.error('Startup error:', err);
-    // Start anyway even if PayPal init fails
-    const server = app.listen(PORT, () => {
-      console.log(`🚀 Pronote API server running on http://localhost:${PORT}`);
-    });
-    configureTimeouts(server);
+  const server = app.listen(PORT, () => {
+    console.log(`🚀 Pronote API server running on http://localhost:${PORT}`);
+    console.log(`📝 Environment: ${process.env.NODE_ENV || 'development'}`);
   });
+  configureTimeouts(server);
 }
 
 export default app;

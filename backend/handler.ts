@@ -41,7 +41,6 @@ app.use('/api/', limiter);
 
 // Body parsing
 app.use('/api/webhooks/stripe', express.raw({ type: 'application/json' }));
-app.use('/api/webhooks/paypal', express.raw({ type: 'application/json' }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 

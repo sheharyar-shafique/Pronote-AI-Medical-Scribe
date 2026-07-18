@@ -73,7 +73,7 @@ export default function PrivacyPage() {
             <ul className="list-disc list-inside space-y-1 ml-2">
               <li>Full name, email address, and password (stored encrypted)</li>
               <li>Medical specialty and professional credentials</li>
-              <li>Billing and payment information (processed securely via Stripe/PayPal — we do not store card numbers)</li>
+              <li>Billing and payment information (processed securely via Stripe — we do not store card numbers)</li>
               <li>Account preferences and settings</li>
             </ul>
             <p><strong className="text-white mt-3 block">Clinical Content:</strong></p>

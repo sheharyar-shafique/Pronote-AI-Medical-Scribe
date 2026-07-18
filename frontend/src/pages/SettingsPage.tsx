@@ -48,13 +48,11 @@ export default function SettingsPage() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
   const [isUpgrading, setIsUpgrading] = useState(false);
-  const [isVerifyingPayPal, setIsVerifyingPayPal] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [isCanceling, setIsCanceling] = useState(false);
   const [isReactivating, setIsReactivating] = useState(false);
   // Whether the active subscription is already set to end at the period close.
   const [cancelAtPeriodEnd, setCancelAtPeriodEnd] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<'stripe' | 'paypal'>('paypal');
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [showSupportModal, setShowSupportModal] = useState(false);
@@ -218,22 +216,9 @@ export default function SettingsPage() {
     }
   };
 
-  // Verify PayPal subscription on return from PayPal
+  // Handle Stripe checkout return
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const paypalSubId = params.get('subscription_id');
-    if (paypalSubId) {
-      setIsVerifyingPayPal(true);
-      subscriptionsApi.verifyPayPalSubscription(paypalSubId)
-        .then(async () => {
-          toast.success('PayPal subscription activated! Welcome aboard.');
-          window.history.replaceState({}, '', '/settings');
-          // ✅ Re-fetch user from DB so status changes from trial → active
-          await checkAuth();
-        })
-        .catch(() => toast.error('Could not verify PayPal subscription.'))
-        .finally(() => setIsVerifyingPayPal(false));
-    }
     if (params.get('success') === 'true') {
       toast.success('Subscription activated successfully!');
       window.history.replaceState({}, '', '/settings');
@@ -261,25 +246,7 @@ export default function SettingsPage() {
       }
     } catch (error) {
       const err = error as { message?: string; status?: number };
-      toast.error(err.status === 503 ? 'Stripe not configured. Use PayPal instead.' : (err.message || 'Failed to start checkout'));
-    } finally {
-      setIsUpgrading(false);
-    }
-  };
-
-  const handlePayPalUpgrade = async (planId: string) => {
-    setIsUpgrading(true);
-    try {
-      const response = await subscriptionsApi.createPayPalCheckout(
-        planId,
-        `${window.location.origin}/settings`,
-        `${window.location.origin}/settings?canceled=true`
-      );
-      if (response.url) window.location.href = response.url;
-      else toast.error('Could not create PayPal checkout');
-    } catch (error) {
-      const err = error as { message?: string };
-      toast.error(err.message || 'Failed to start PayPal checkout');
+      toast.error(err.status === 503 ? 'Payment processing not configured.' : (err.message || 'Failed to start checkout'));
     } finally {
       setIsUpgrading(false);
     }
@@ -628,49 +595,10 @@ export default function SettingsPage() {
         {/* Upgrade Modal */}
         <Modal isOpen={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} title="Choose Your Plan" size="full">
 
-          {/* Verifying PayPal banner */}
-          {isVerifyingPayPal && (
-            <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-xl flex items-center gap-3">
-              <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin flex-shrink-0" />
-              <p className="text-sm text-blue-700 font-medium">Verifying your PayPal subscription…</p>
-            </div>
-          )}
-
-          {/* Payment Method Toggle */}
-          <div className="flex gap-2 mb-6 p-1 bg-slate-100 rounded-xl">
-            <button
-              onClick={() => setPaymentMethod('paypal')}
-              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all ${
-                paymentMethod === 'paypal'
-                  ? 'bg-[#003087] text-white shadow-md'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span className="text-base">🅿️</span> PayPal
-            </button>
-            <button
-              onClick={() => setPaymentMethod('stripe')}
-              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all ${
-                paymentMethod === 'stripe'
-                  ? 'bg-white text-slate-900 shadow-md'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <CreditCard size={16} /> Credit / Debit Card
-            </button>
+          {/* Stripe-only billing (PayPal removed per client requirement) */}
+          <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-sm text-emerald-700">
+            🔒 You'll be redirected to Stripe's secure checkout to complete payment.
           </div>
-
-          {/* Info banners */}
-          {paymentMethod === 'paypal' && (
-            <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-xl flex items-center gap-2 text-sm text-blue-700">
-              🔒 You'll be redirected to PayPal to complete your subscription securely.
-            </div>
-          )}
-          {paymentMethod === 'stripe' && (
-            <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-sm text-emerald-700">
-              🔒 You'll be redirected to Stripe's secure checkout to complete payment.
-            </div>
-          )}
 
           {/* Plan cards — all 4 on one row */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -705,27 +633,14 @@ export default function SettingsPage() {
                   ))}
                 </ul>
 
-                {paymentMethod === 'paypal' ? (
-                  <button
-                    disabled={isUpgrading}
-                    onClick={() => handlePayPalUpgrade(plan.id)}
-                    className="w-full mt-4 py-2 px-3 bg-[#FFC439] hover:bg-[#f0b429] text-[#003087] font-bold rounded-lg flex items-center justify-center gap-1.5 text-xs transition-all shadow-md disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    {isUpgrading
-                      ? <div className="w-3.5 h-3.5 border-2 border-[#003087]/40 border-t-[#003087] rounded-full animate-spin" />
-                      : <><span>🅿️</span> Pay with PayPal</>
-                    }
-                  </button>
-                ) : (
-                  <Button
-                    variant={plan.highlighted ? 'primary' : 'outline'}
-                    className="w-full mt-4 !py-2 !text-xs"
-                    disabled={isUpgrading}
-                    onClick={() => handleUpgrade(plan.id)}
-                  >
-                    {isUpgrading ? 'Processing…' : plan.cta}
-                  </Button>
-                )}
+                <Button
+                  variant={plan.highlighted ? 'primary' : 'outline'}
+                  className="w-full mt-4 !py-2 !text-xs"
+                  disabled={isUpgrading}
+                  onClick={() => handleUpgrade(plan.id)}
+                >
+                  {isUpgrading ? 'Processing…' : plan.cta}
+                </Button>
               </div>
             ))}
           </div>

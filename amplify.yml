@@ -18,7 +18,6 @@ applications:
             - echo "VITE_USE_API=$VITE_USE_API" >> .env.production
             - echo "VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID" >> .env.production
             - echo "VITE_STRIPE_PUBLISHABLE_KEY=$VITE_STRIPE_PUBLISHABLE_KEY" >> .env.production
-            - echo "VITE_PAYPAL_CLIENT_ID=$VITE_PAYPAL_CLIENT_ID" >> .env.production
             - cat .env.production
             - npm run build
       artifacts:
