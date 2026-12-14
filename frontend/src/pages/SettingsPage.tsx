@@ -53,6 +53,9 @@ export default function SettingsPage() {
   const [isReactivating, setIsReactivating] = useState(false);
   // Whether the active subscription is already set to end at the period close.
   const [cancelAtPeriodEnd, setCancelAtPeriodEnd] = useState(false);
+  // Plans the server can sell through PayPal (empty = PayPal switched off).
+  const [paypalPlans, setPaypalPlans] = useState<string[]>([]);
+  const [subscriptionProvider, setSubscriptionProvider] = useState<'stripe' | 'paypal'>('stripe');
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [showSupportModal, setShowSupportModal] = useState(false);
@@ -231,6 +234,56 @@ export default function SettingsPage() {
     }
   }, []);
 
+  // Handle the return from PayPal. PayPal adds ?subscription_id=... to the URL;
+  // the server checks that subscription with PayPal before activating anything.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const outcome = params.get('paypal');
+    if (!outcome) return;
+    const subscriptionId = params.get('subscription_id');
+    window.history.replaceState({}, '', '/settings');
+    if (outcome === 'canceled') {
+      toast('PayPal checkout cancelled.');
+      return;
+    }
+    if (outcome !== 'success' || !subscriptionId) return;
+    subscriptionsApi
+      .confirmPaypal(subscriptionId)
+      .then((res) => {
+        if (res.status === 'active') {
+          toast.success('Subscription activated successfully!');
+        } else {
+          toast('PayPal is still processing your payment. Your plan will activate in a few minutes.', { duration: 8000 });
+        }
+        checkAuth();
+      })
+      .catch((error) => {
+        const err = error as { message?: string };
+        toast.error(err.message || 'Could not confirm your PayPal subscription. Please contact support.', { duration: 8000 });
+      });
+  }, []);
+
+  const handlePaypalUpgrade = async (planId: string) => {
+    setIsUpgrading(true);
+    try {
+      const response = await subscriptionsApi.createPaypal(
+        planId,
+        `${window.location.origin}/settings?paypal=success`,
+        `${window.location.origin}/settings?paypal=canceled`
+      );
+      if (response.url) {
+        window.location.href = response.url;
+      } else {
+        toast.error('Could not start PayPal checkout');
+      }
+    } catch (error) {
+      const err = error as { message?: string; status?: number };
+      toast.error(err.status === 503 ? 'PayPal payments are not configured.' : (err.message || 'Failed to start PayPal checkout'));
+    } finally {
+      setIsUpgrading(false);
+    }
+  };
+
   const handleUpgrade = async (planId: string) => {
     setIsUpgrading(true);
     try {
@@ -255,10 +308,14 @@ export default function SettingsPage() {
   // Load whether the subscription is already scheduled to cancel, so we can show
   // either the "Cancel" or the "Reactivate" control.
   useEffect(() => {
-    if (!user || user.subscriptionStatus === 'trial') return;
+    if (!user) return;
     subscriptionsApi
       .get()
-      .then((info) => setCancelAtPeriodEnd(!!info?.subscription?.cancelAtPeriodEnd))
+      .then((info) => {
+        setPaypalPlans(info?.paypalPlans ?? []);
+        setCancelAtPeriodEnd(!!info?.subscription?.cancelAtPeriodEnd);
+        setSubscriptionProvider(info?.subscription?.provider === 'paypal' ? 'paypal' : 'stripe');
+      })
       .catch(() => {});
   }, [user?.subscriptionStatus]);
 
@@ -377,6 +434,7 @@ export default function SettingsPage() {
                       <AlertCircle size={12} className="mt-0.5 flex-shrink-0" />
                       Your plan is set to cancel at the end of the current billing period. You keep access until then.
                     </p>
+                    {subscriptionProvider !== 'paypal' && (
                     <button
                       className="w-full py-2 border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
                       onClick={handleReactivateSubscription}
@@ -384,6 +442,7 @@ export default function SettingsPage() {
                     >
                       {isReactivating ? 'Reactivating…' : 'Keep My Subscription'}
                     </button>
+                    )}
                   </div>
                 ) : (
                   <button
@@ -595,9 +654,11 @@ export default function SettingsPage() {
         {/* Upgrade Modal */}
         <Modal isOpen={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} title="Choose Your Plan" size="full">
 
-          {/* Stripe-only billing (PayPal removed per client requirement) */}
+          {/* Card payments go through Stripe; PayPal appears when the server has it switched on */}
           <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-sm text-emerald-700">
-            🔒 You'll be redirected to Stripe's secure checkout to complete payment.
+            🔒 {paypalPlans.length > 0
+              ? "Pay by card through Stripe's secure checkout, or with your PayPal account."
+              : "You'll be redirected to Stripe's secure checkout to complete payment."}
           </div>
 
           {/* Plan cards — all 4 on one row */}
@@ -641,6 +702,16 @@ export default function SettingsPage() {
                 >
                   {isUpgrading ? 'Processing…' : plan.cta}
                 </Button>
+                {paypalPlans.includes(plan.id) && (
+                  <button
+                    type="button"
+                    disabled={isUpgrading}
+                    onClick={() => handlePaypalUpgrade(plan.id)}
+                    className="w-full mt-2 py-2 text-xs font-bold rounded-xl bg-[#FFC439] text-[#003087] hover:brightness-95 disabled:opacity-60 transition-all"
+                  >
+                    Pay with PayPal
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -790,8 +861,10 @@ export default function SettingsPage() {
             <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg">
               <p className="text-sm text-amber-800">
                 Your subscription will remain active until the end of your current billing period —
-                you won't be charged again, and you'll keep full access until then. You can reactivate
-                any time before it ends.
+                you won't be charged again, and you'll keep full access until then.{' '}
+                {subscriptionProvider === 'paypal'
+                  ? 'A PayPal subscription cannot be reactivated after it is canceled; you can subscribe again later.'
+                  : 'You can reactivate any time before it ends.'}
               </p>
             </div>
             <div className="flex justify-end gap-3 pt-2">

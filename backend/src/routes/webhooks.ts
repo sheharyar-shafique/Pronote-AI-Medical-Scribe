@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { supabase } from '../lib/supabase.js';
 import { stripe, STRIPE_PRICES } from '../lib/stripe.js';
 import Stripe from 'stripe';
+import { paypalConfigured, verifyPaypalWebhook, syncPaypalSubscription } from '../lib/paypal.js';
 
 const router = Router();
 
@@ -73,6 +74,55 @@ router.post('/stripe', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Webhook handler error:', error);
     res.status(500).json({ error: 'Webhook handler failed' });
+  }
+});
+
+// POST /api/webhooks/paypal - Handle PayPal webhooks
+// The event is only a signal: after checking it really came from PayPal we
+// re-read the subscription from PayPal and copy its state.
+router.post('/paypal', async (req: Request, res: Response) => {
+  if (!paypalConfigured) {
+    console.warn('PayPal not configured, ignoring webhook');
+    res.status(200).json({ received: true });
+    return;
+  }
+
+  const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+  let event: { event_type?: string; resource?: { id?: string; billing_agreement_id?: string } };
+  try {
+    event = JSON.parse(rawBody);
+  } catch {
+    res.status(400).json({ error: 'Invalid payload' });
+    return;
+  }
+
+  try {
+    if (!(await verifyPaypalWebhook(req.headers, rawBody))) {
+      console.error('PayPal webhook verification failed');
+      res.status(400).json({ error: 'Webhook signature verification failed' });
+      return;
+    }
+
+    const type = event.event_type || '';
+    // Subscription events carry the subscription as the resource; payment
+    // events carry a sale that points to it.
+    const subscriptionId = type.startsWith('BILLING.SUBSCRIPTION.')
+      ? event.resource?.id
+      : type.startsWith('PAYMENT.SALE.')
+        ? event.resource?.billing_agreement_id
+        : undefined;
+
+    if (subscriptionId) {
+      const result = await syncPaypalSubscription(subscriptionId);
+      if (!result.ok) console.warn(`PayPal webhook ${type} for ${subscriptionId}: ${result.reason}`);
+    } else {
+      console.log(`Unhandled PayPal event type: ${type}`);
+    }
+
+    res.status(200).json({ received: true });
+  } catch (error) {
+    console.error('PayPal webhook handler error:', error);
+    res.status(500).json({ error: 'Webhook handler failed' }); // PayPal retries
   }
 });
 
@@ -191,7 +241,8 @@ async function handlePaymentFailed(invoice: Stripe.Invoice) {
   await supabase
     .from('subscriptions')
     .update({ status: 'past_due' })
-    .eq('user_id', user.id);
+    .eq('user_id', user.id)
+    .not('stripe_subscription_id', 'is', null); // leave PayPal rows alone
 
   console.log(`Payment failed for user ${user.id}`);
 }
@@ -216,7 +267,8 @@ async function handlePaymentSucceeded(invoice: Stripe.Invoice) {
   await supabase
     .from('subscriptions')
     .update({ status: 'active' })
-    .eq('user_id', user.id);
+    .eq('user_id', user.id)
+    .not('stripe_subscription_id', 'is', null); // leave PayPal rows alone
 
   console.log(`Payment succeeded for user ${user.id}`);
 }

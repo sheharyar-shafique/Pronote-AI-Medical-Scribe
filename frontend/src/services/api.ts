@@ -461,6 +461,22 @@ export const subscriptionsApi = {
     });
   },
 
+  // PayPal: returns the PayPal page where the customer approves the subscription.
+  createPaypal: async (plan: string, successUrl: string, cancelUrl: string) => {
+    return apiFetch<{ subscriptionId: string; url: string }>('/subscriptions/paypal/create', {
+      method: 'POST',
+      body: JSON.stringify({ plan, successUrl, cancelUrl }),
+    });
+  },
+
+  // PayPal: called when the customer comes back; the server checks with PayPal.
+  confirmPaypal: async (subscriptionId: string) => {
+    return apiFetch<{ status: 'active' | 'inactive' | 'pending'; plan: string | null }>('/subscriptions/paypal/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ subscriptionId }),
+    });
+  },
+
   createPortal: async (returnUrl: string) => {
     return apiFetch<{ url: string }>('/subscriptions/create-portal', {
       method: 'POST',
@@ -785,8 +801,11 @@ export interface SubscriptionInfo {
   status: string;
   plan: string | null;
   trialEndsAt: string | null;
+  /** Plan ids that can be bought with PayPal (empty when PayPal is off). */
+  paypalPlans?: string[];
   subscription: {
     id: string;
+    provider?: 'stripe' | 'paypal';
     stripeSubscriptionId: string;
     currentPeriodStart: string;
     currentPeriodEnd: string;
