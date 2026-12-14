@@ -10,7 +10,6 @@ dns.setDefaultResultOrder('ipv4first');
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
 
 import authRoutes from './routes/auth.js';
 import usersRoutes from './routes/users.js';
@@ -25,12 +24,20 @@ import teamsRoutes from './routes/teams.js';
 import cronRoutes from './routes/cron.js';
 import supportRoutes from './routes/support.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { apiLimiter } from './middleware/rateLimit.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-// Trust proxy (required for Render, Heroku, etc.)
-app.set('trust proxy', 1);
+// How many reverse proxies sit in front of this server. Express needs the
+// exact number to find the real client address in X-Forwarded-For.
+//   - Render / Heroku: 1 (their router)                      -> default
+//   - AWS Elastic Beanstalk: 2 (load balancer + nginx)       -> set by
+//     .ebextensions/03_trust_proxy.config
+// With the wrong number, req.ip is a proxy's address and every user looks like
+// the same client (see src/middleware/rateLimit.ts).
+const trustProxyHops = Number.parseInt(process.env.TRUST_PROXY_HOPS ?? '', 10);
+app.set('trust proxy', Number.isInteger(trustProxyHops) && trustProxyHops > 0 ? trustProxyHops : 1);
 
 // Security middleware
 app.use(helmet());
@@ -79,13 +86,8 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
-// Rate limiting
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // limit each IP to 100 requests per windowMs
-  message: { error: 'Too many requests, please try again later.' },
-});
-app.use('/api/', limiter);
+// Rate limiting: per signed-in user, per IP for anonymous requests.
+app.use('/api/', apiLimiter);
 
 // Body parsing - exclude webhooks route (needs raw body for Stripe)
 app.use('/api/webhooks/stripe', express.raw({ type: 'application/json' }));
