@@ -27,6 +27,7 @@ if (!paypalConfigured) {
 
 // Plan ids are created once in the PayPal dashboard and stored as env vars.
 export const PAYPAL_PLANS: Record<string, string> = {
+  individual_monthly: process.env.PAYPAL_INDIVIDUAL_MONTHLY_PLAN_ID?.trim() || '',
   individual_annual: process.env.PAYPAL_INDIVIDUAL_ANNUAL_PLAN_ID?.trim() || '',
   group_monthly: process.env.PAYPAL_GROUP_MONTHLY_PLAN_ID?.trim() || '',
   group_annual: process.env.PAYPAL_GROUP_ANNUAL_PLAN_ID?.trim() || '',
